@@ -15,20 +15,60 @@ let subtitlesOn = true;
 let hideTimer = null;
 
 // ---------- Записани реплики (voice/*.mp3) ----------
-const files = new Map();   // текст на репликата -> { audio, ok }
+// ВАЖНО за GitHub Pages: там главни/малки букви СА РАЗЛИЧНИ!
+// На Windows "FindCaptain.mp3" и "findCaptain.mp3" са един и същ файл, в GitHub — НЕ.
+// Затова пробваме няколко варианта на името и пишем в конзолата (F12) кой файл липсва.
+const files = new Map();   // текст на репликата -> { audio, ok, failed }
 let current = null;        // записът, който звучи в момента
+let voicePaused = false;
+const report = { total: 0, found: 0, wrongCase: [], missing: [] };
+
+function tryNext(entry) {
+  if (entry.i >= entry.urls.length) {
+    entry.failed = true;
+    report.missing.push('voice/' + entry.name + '.mp3');
+    settle();
+    return;
+  }
+  entry.audio.src = entry.urls[entry.i++];
+  entry.audio.load();
+}
+
+function settle() {
+  if (report.found + report.missing.length < report.total) return;
+  console.info('[voice] намерени ' + report.found + ' от ' + report.total + ' записа');
+  if (report.wrongCase.length) {
+    console.warn('[voice] тези файлове са с грешни главни/малки букви (работят, но е добре да ги преименуваш):\n' + report.wrongCase.join('\n'));
+  }
+  if (report.missing.length) {
+    console.warn('[voice] ЛИПСВАТ (за тях говори браузърът):\n' + report.missing.join('\n'));
+  }
+}
 
 // game.js ни казва кой текст в кой файл е: { 'Oh shit...': 'wake', ... }
 export function registerVoiceFiles(map) {
   for (const [text, name] of Object.entries(map)) {
-    const audio = new Audio('voice/' + name + '.mp3');
+    const low = name.toLowerCase();
+    const urls = [...new Set([
+      'voice/' + name + '.mp3', 'voice/' + low + '.mp3',
+      'Voice/' + name + '.mp3', 'Voice/' + low + '.mp3',
+    ])];
+    const audio = new Audio();
     audio.preload = 'auto';
-    const entry = { audio, ok: false };
+    const entry = { audio, name, urls, i: 0, ok: false, failed: false };
     // файлът го има и може да се пусне
-    audio.addEventListener('canplaythrough', () => { entry.ok = true; }, { once: true });
-    // няма такъв файл — ще говори браузърът
-    audio.addEventListener('error', () => { entry.ok = false; }, { once: true });
+    audio.addEventListener('canplaythrough', () => {
+      if (entry.ok) return;
+      entry.ok = true;
+      report.found++;
+      if (entry.i > 1) report.wrongCase.push(audio.src.split('/').slice(-2).join('/') + '  →  трябва да е voice/' + name + '.mp3');
+      settle();
+    });
+    // няма такъв файл — пробваме следващото име; ако никое не става — говори браузърът
+    audio.addEventListener('error', () => { if (!entry.ok && !entry.failed) tryNext(entry); });
     files.set(text, entry);
+    report.total++;
+    tryNext(entry);
   }
 }
 
@@ -88,24 +128,40 @@ export function say(text, opts = {}) {
 
   // спира каквото е говорил преди
   stopCurrent();
+  voicePaused = false;
   if (synth) synth.cancel();
   if (volume <= 0) return;
 
   // има ли записан файл за тази реплика?
+  // (пускаме го, дори ако още се зарежда — в интернет това е по-бавно, отколкото на компютъра)
   const entry = files.get(text);
-  if (entry && entry.ok) {
-    current = entry.audio;
-    current.currentTime = 0;
-    current.volume = Math.min(1, volume * (opts.radio ? 0.75 : 1));
-    current.onended = () => {
+  if (entry && !entry.failed && (entry.ok || entry.i > 0)) {
+    const a = entry.audio;
+    current = a;
+    try { a.currentTime = 0; } catch (e) { /* още няма данни — почва от началото */ }
+    a.volume = Math.min(1, volume * (opts.radio ? 0.75 : 1));
+    a.onended = () => {
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hideSubtitle, 600);
       current = null;
     };
-    current.play().catch(() => {});
+    a.play().catch(() => {
+      // спряхме го ние (нова реплика / пауза) — нищо не правим
+      if (current !== a || voicePaused) return;
+      // файлът не става — говори браузърът
+      {
+        current.onended = null;
+        current = null;
+        speakSynth(text, opts);
+      }
+    });
     return;
   }
+  speakSynth(text, opts);
+}
 
+// Браузърът чете текста на глас (ако няма записан файл)
+function speakSynth(text, opts) {
   if (!synth) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'en-US';
@@ -139,11 +195,13 @@ function hideSubtitle() {
 
 // При пауза гласът спира и после продължава
 export function pauseVoice() {
+  voicePaused = true;
   if (current) current.pause();
   if (synth && synth.speaking) synth.pause();
 }
 
 export function resumeVoice() {
+  voicePaused = false;
   if (current) current.play().catch(() => {});
   if (synth && synth.paused) synth.resume();
 }
