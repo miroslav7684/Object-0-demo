@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OBJECT 0</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Показва се, докато играта зарежда -->
+  <div id="loading">LOADING...</div>
+
+  <!-- Ако нещо се счупи, грешката излиза тук на екрана -->
+  <div id="errorBox" class="hidden"></div>
+  <script>
+    function showGameError(text) {
+      var box = document.getElementById('errorBox');
+      box.classList.remove('hidden');
+      box.innerHTML += '<div>' + text + '</div>';
+    }
+    window.addEventListener('error', function (e) {
+      if (e.message) {
+        showGameError('ERROR: ' + e.message + ' (' + String(e.filename || '').split('/').pop() + ', line ' + e.lineno + ')');
+      }
+    });
+    // Ако след 10 секунди играта още не е тръгнала
+    setTimeout(function () {
+      if (!window.gameReady) {
+        showGameError('The game did not start. Open it with Live Server in Chrome/Edge and check your internet (Three.js loads from the internet). Press F12 → Console for details.');
+      }
+    }, 10000);
+  </script>
+
+  <!-- Тук Three.js рисува 3D света -->
+  <canvas id="game"></canvas>
+
+  <!-- Ефекти върху екрана: тъмни ъгли и ретро линии -->
+  <div id="vignette"></div>
+  <div id="scanlines"></div>
+
+  <!-- Червено на екрана, когато те удари -->
+  <div id="hurt"></div>
+
+  <!-- Неща, които се виждат само докато играеш -->
+  <div id="hud" class="hidden">
+    <div id="crosshair"></div>
+    <div id="holdRing"></div>
+    <div id="prompt"></div>
+    <div id="objective"></div>
+    <div id="hint">E — use (hold E to search bodies) &nbsp;·&nbsp; Shift — run &nbsp;·&nbsp; C — crouch &nbsp;·&nbsp; Space — jump</div>
+    <div id="health"><span>HEALTH</span><div id="healthBar"><div id="healthFill"></div></div></div>
+    <!-- Инвентарът (долу вдясно) -->
+    <div id="inv">
+      <div id="invGun" class="slot hidden"><b>1</b>PISTOL<span id="invAmmo">12</span></div>
+      <div id="invMed" class="slot hidden"><b>H</b>MEDKIT</div>
+      <div id="invMap" class="slot hidden"><b>M</b>MAP</div>
+      <div id="invBomb" class="slot hidden">EXPLOSIVE</div>
+    </div>
+    <!-- Цветните листчета с числа (вляво от инвентара) -->
+    <div id="codeNotes">
+      <div id="noteRed" class="cnote red hidden">23</div>
+      <div id="noteYellow" class="cnote yellow hidden">67</div>
+      <div id="noteGreen" class="cnote green hidden">5</div>
+      <div id="noteBlue" class="cnote blue hidden">86</div>
+    </div>
+  </div>
+
+  <!-- Гледаш през процепите на шкафчето -->
+  <div id="lockerView" class="hidden"><div id="lockerSlits"></div></div>
+
+  <!-- Мини играта в шкафчето: натисни E, когато кръгчето е в средата -->
+  <div id="lockerGame" class="hidden">
+    <p id="lgTitle">HOLD YOUR BREATH</p>
+    <div id="lgTrack"><div id="lgZone"></div></div>
+    <p id="lgMiss"></p>
+    <p id="lgHelp">Press [E] when the circle is in the middle</p>
+  </div>
+
+  <!-- Черни ленти горе и долу — по време на сцена (като на кино) -->
+  <div id="cine"><div class="cbar top"></div><div class="cbar bottom"></div></div>
+
+  <!-- Черно, докато слизаш/се качваш по стълбите -->
+  <div id="fade"></div>
+  <!-- Краят: бялата светлина навън и надписите -->
+  <div id="whiteOut"></div>
+  <div id="endCaption"></div>
+
+  <!-- Сейфът на капитана: шайба като на стар сейф -->
+  <div id="safeUI" class="hidden">
+    <p id="safeTitle">CAPTAIN'S SAFE</p>
+    <div id="safeNotes">
+      <span class="sn red"></span><span class="sn yellow"></span><span class="sn green"></span><span class="sn blue"></span>
+    </div>
+    <canvas id="safeDial" width="360" height="360"></canvas>
+    <p id="safeStep"></p>
+    <p id="safeHelp">[A] / [D] — turn (hold to spin) &nbsp;·&nbsp; [E] — set number &nbsp;·&nbsp; [Q] — step back</p>
+  </div>
+
+  <!-- Генераторът: мини игра (кабели + палене) -->
+  <div id="genUI" class="hidden">
+    <p id="genTitle">GENERATOR REPAIR</p>
+    <canvas id="genCanvas" width="560" height="340"></canvas>
+    <p id="genStep"></p>
+    <p id="genHelp"></p>
+  </div>
+
+  <!-- Брояч на кадрите (FPS) -->
+  <div id="fps" class="hidden"></div>
+
+  <!-- Когато чудовището е върху теб — натискай E -->
+  <div id="struggle" class="hidden">
+    <p id="struggleText">PRESS [E] TO BREAK FREE!</p>
+    <div id="struggleBar"><div id="struggleFill"></div></div>
+  </div>
+
+  <!-- Охранителните камери (в командния център) -->
+  <div id="camHud" class="hidden">
+    <canvas id="camNoise" width="160" height="100"></canvas>
+    <div id="camFrame"></div>
+    <div id="camName"></div>
+    <div id="camRec"><span></span> REC</div>
+    <div id="camTime"></div>
+    <div id="camLost" class="hidden">SIGNAL LOST</div>
+    <div id="camHint">[A] / [D] — switch camera &nbsp;·&nbsp; [E] — stand up</div>
+  </div>
+
+  <!-- Бележка / писмо, което четеш -->
+  <div id="noteScreen" class="hidden">
+    <div id="notePaper"><pre id="noteText"></pre></div>
+    <canvas id="noteMap" class="hidden"></canvas>
+    <p id="noteHint">[E] CLOSE</p>
+  </div>
+
+  <!-- Начална сцена: черен екран с надписи и "събуждане" -->
+  <div id="intro" class="hidden">
+    <h1 id="introTitle">OBJECT 0</h1>
+    <p id="introLine1"></p>
+    <p id="introLine2"></p>
+    <span id="introSkip">SPACE — skip</span>
+  </div>
+
+  <!-- Субтитри — какво казва героят -->
+  <div id="subtitle"></div>
+
+  <!-- Кратко съобщение, напр. "Game saved" -->
+  <div id="toast"></div>
+
+  <!-- ===== ПЪРВИ ЕКРАН (нужен е клик, за да тръгне звукът) ===== -->
+  <div id="splash" class="screen center hidden">
+    <h1 class="title">OBJECT 0</h1>
+    <p id="splashClick">CLICK ANYWHERE</p>
+    <p id="splashPhones">Headphones recommended</p>
+  </div>
+
+  <!-- ===== ГЛАВНО МЕНЮ ===== -->
+  <div id="mainMenu" class="screen hidden">
+    <h1 class="title">OBJECT 0</h1>
+    <div class="menu">
+      <button id="btnContinue">Continue</button>
+      <button id="btnNew">New Game</button>
+      <button id="btnLoad">Load Game</button>
+      <button id="btnSettings">Settings</button>
+    </div>
+    <p class="version">Stage 26 build</p>
+  </div>
+
+  <!-- ===== ПАУЗА (Esc) ===== -->
+  <div id="pauseMenu" class="screen hidden">
+    <h2>PAUSED</h2>
+    <div class="menu">
+      <button id="btnResume">Resume</button>
+      <button id="btnSave">Save Game</button>
+      <button id="btnPauseLoad">Load Game</button>
+      <button id="btnPauseSettings">Settings</button>
+      <button id="btnExit">Exit to Menu</button>
+    </div>
+  </div>
+
+  <!-- ===== СЛОТОВЕ ЗА ЗАПИС / ЗАРЕЖДАНЕ ===== -->
+  <div id="slotsMenu" class="screen hidden">
+    <h2 id="slotsTitle">SAVE GAME</h2>
+    <div id="slotList" class="menu"></div>
+    <div class="menu">
+      <button id="btnSlotsBack">Back</button>
+    </div>
+  </div>
+
+  <!-- ===== НАСТРОЙКИ ===== -->
+  <div id="settingsMenu" class="screen hidden">
+    <h2>SETTINGS</h2>
+    <div class="settings">
+      <label>
+        <span>Volume</span>
+        <input type="range" id="setVol" min="0" max="1" step="0.05">
+        <b id="valVol"></b>
+      </label>
+      <label>
+        <span>Music</span>
+        <input type="range" id="setMusic" min="0" max="1" step="0.05">
+        <b id="valMusic"></b>
+      </label>
+      <label>
+        <span>Mouse sensitivity</span>
+        <input type="range" id="setSens" min="0.2" max="3" step="0.1">
+        <b id="valSens"></b>
+      </label>
+      <label>
+        <span>Field of view</span>
+        <input type="range" id="setFov" min="60" max="100" step="1">
+        <b id="valFov"></b>
+      </label>
+      <label>
+        <span>Brightness</span>
+        <input type="range" id="setBright" min="0" max="0.15" step="0.01">
+        <b id="valBright"></b>
+      </label>
+      <label>
+        <span>Resolution (retro)</span>
+        <input type="range" id="setScale" min="0.25" max="1" step="0.05">
+        <b id="valScale"></b>
+      </label>
+      <label>
+        <span>Invert mouse Y</span>
+        <input type="checkbox" id="setInvert">
+        <b></b>
+      </label>
+      <label>
+        <span>Head bob</span>
+        <input type="checkbox" id="setBob">
+        <b></b>
+      </label>
+      <label>
+        <span>Subtitles</span>
+        <input type="checkbox" id="setSubs">
+        <b></b>
+      </label>
+      <label>
+        <span>Show FPS</span>
+        <input type="checkbox" id="setFps">
+        <b></b>
+      </label>
+    </div>
+    <div class="menu">
+      <button id="btnSettingsReset">Reset to default</button>
+      <button id="btnSettingsBack">Back</button>
+    </div>
+  </div>
+
+  <!-- ===== УМРЯ ===== -->
+  <!-- Краят (засега) -->
+  <div id="endScreen" class="screen center hidden">
+    <p id="endPre">OBJECT 0</p>
+    <h1 class="title endTitle">PART 1</h1>
+    <p id="endSub">TO BE CONTINUED...</p>
+    <div class="menu">
+      <button id="btnEndMenu">Main Menu</button>
+    </div>
+  </div>
+
+  <div id="deathScreen" class="screen center hidden">
+    <h1 class="title deathTitle">YOU DIED</h1>
+    <p id="deathSub">It found you.</p>
+    <div class="menu">
+      <button id="btnRetry">Try again</button>
+      <button id="btnDeathLoad">Load Game</button>
+      <button id="btnDeathMenu">Main Menu</button>
+    </div>
+  </div>
+
+  <!-- ===== ПОТВЪРЖДЕНИЕ (Да / Не) ===== -->
+  <div id="confirmMenu" class="screen hidden">
+    <h2 id="confirmText">ARE YOU SURE?</h2>
+    <p id="confirmSub"></p>
+    <div class="menu row">
+      <button id="btnYes">Yes</button>
+      <button id="btnNo">No</button>
+    </div>
+  </div>
+
+  <!-- Казваме на браузъра откъде да вземе Three.js -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module" src="game.js" onerror="showGameError('Could not load game.js or Three.js. Check that you use Live Server and have internet.')"></script>
+</body>
+</html>
